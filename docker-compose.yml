@@ -1,0 +1,63 @@
+version: '3.9'
+
+services:
+  postgres:
+    build: .
+    container_name: bmi_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bmi_user
+      POSTGRES_PASSWORD: bmi_password
+      POSTGRES_DB: bmidb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/01_create_schema.sql:/docker-entrypoint-initdb.d/01_create_schema.sql
+      - ./docker/02_seed_data.sql:/docker-entrypoint-initdb.d/02_seed_data.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bmi_user -d bmidb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      network: host
+    container_name: bmi_backend
+    restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://bmi_user:bmi_password@postgres:5432/bmidb
+      NODE_ENV: production
+      FRONTEND_URL: http://localhost:5173
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      network: host
+    container_name: bmi_frontend
+    restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    environment:
+      VITE_API_URL: http://backend:3000
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
